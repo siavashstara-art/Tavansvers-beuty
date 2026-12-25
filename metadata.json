@@ -1,0 +1,6 @@
+{
+  "name": "TAVANAverse Beauty",
+  "description": "Modular AI-powered beauty, avatar, fashion, photo and video transformation platform — Android/PWA-ready architecture foundation.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

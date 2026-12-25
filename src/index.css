@@ -1,0 +1,104 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --color-obsidian: #09090b;
+  --color-onyx: #12100e;
+  --color-onyx-elevated: #191612;
+  --color-gold: #d4af37;
+  --color-gold-bright: #e6c65b;
+  --color-champagne: #f0dec0;
+  --color-champagne-light: #faf3e3;
+  --color-bronze-muted: #b8a98e;
+
+  --font-display-en: "Cormorant Garamond", "Plus Jakarta Sans", Georgia, serif;
+  --font-sans-en: "Plus Jakarta Sans", "DM Sans", system-ui, sans-serif;
+  --font-fa: "Vazirmatn", "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+:root {
+  color-scheme: dark;
+  --bg-canvas: #09090b;
+  --bg-surface: #12100e;
+  --bg-surface-hover: #191612;
+  --border-gold-subtle: rgba(212, 175, 55, 0.2);
+  --border-gold-strong: rgba(212, 175, 55, 0.45);
+  --text-primary: #faf3e3;
+  --text-champagne: #f0dec0;
+  --text-muted: #b8a98e;
+  --accent-gold: #d4af37;
+}
+
+html {
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: var(--font-sans-en);
+  scroll-behavior: smooth;
+}
+
+html[lang="fa"] {
+  font-family: var(--font-fa);
+}
+
+.font-luxury-display {
+  font-family: var(--font-display-en);
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+}
+
+html[lang="fa"] .font-luxury-display {
+  font-family: var(--font-fa);
+  letter-spacing: 0;
+  line-height: 1.32;
+}
+
+.luxury-gold-gradient {
+  background: linear-gradient(135deg, #f3e0b8 0%, #d4af37 52%, #b8912a 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.luxury-gold-btn {
+  background: linear-gradient(135deg, #f0dec0 0%, #d4af37 55%, #c19b2e 100%);
+  color: #09090b;
+}
+
+.luxury-gold-btn:hover {
+  background: linear-gradient(135deg, #faf3e3 0%, #e6c65b 55%, #d4af37 100%);
+}
+
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+.pt-safe {
+  padding-top: max(0rem, env(safe-area-inset-top));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Custom sleek obsidian-gold scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #09090b;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(212, 175, 55, 0.28);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(212, 175, 55, 0.5);
+}
