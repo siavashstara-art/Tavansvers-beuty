@@ -91,6 +91,29 @@ export function ArchitectureView({ t }: ArchitectureViewProps) {
         </div>
       </section>
 
+      <section className="rounded-2xl border border-[#D4AF37]/25 bg-[#12100E] p-7">
+        <h2 className="font-luxury-display text-2xl sm:text-3xl font-bold text-[#F0DEC0]">
+          Dual-Mode Core v0.1 · Local (Mobile/CPU) &amp; Self-Hosted GPU
+        </h2>
+        <div className="mt-5 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4 font-mono text-sm">
+          {[
+            ['core/config.py', 'auto / mobile / gpu'],
+            ['core/hardware.py', 'CPU / RAM / GPU probe'],
+            ['core/contracts.py', 'BaseEngine & EngineResult'],
+            ['core/resource_manager.py', 'RAM guard & job lock'],
+            ['core/executor.py', 'Sovereign routing'],
+          ].map(([file, desc]) => (
+            <div key={file} className="border-t border-[#D4AF37]/25 pt-3">
+              <div className="text-[#FAF3E3] break-all">{file}</div>
+              <div className="text-xs text-[#B8A98E] mt-1">{desc}</div>
+            </div>
+          ))}
+        </div>
+        <p className="mt-5 text-sm text-[#C7BA9F]">
+          TypeScript mirror: <code className="font-mono text-[#F0DEC0]">src/core/runtime/dual-mode.ts</code>
+        </p>
+      </section>
+
       <section className="rounded-2xl border border-[#D4AF37]/20 bg-[#12100E] p-7">
         <h2 className="font-luxury-display text-2xl sm:text-3xl font-bold text-[#F0DEC0]">
           {t.architectureView.docsTitle}

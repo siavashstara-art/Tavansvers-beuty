@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test": "node --import tsx --test tests/*.test.ts"
+    "test": "node --import tsx --test tests/*.test.ts",
+    "test:py": "python3 tests/test_core.py && python3 tests/test_registry.py && python3 tests/test_photo.py && python3 tests/test_privacy_media.py && python3 tests/test_group2.py && python3 tests/test_group3.py && python3 tests/test_group4.py && python3 tests/test_group5.py && python3 tests/test_gpu_engines.py && python3 tests/test_all_engines.py && python3 tests/test_server.py"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

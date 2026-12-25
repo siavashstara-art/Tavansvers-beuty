@@ -13,6 +13,15 @@ TAVANAverse Beauty is built as a **sovereign, modular, cross-platform TypeScript
 2. `self-hosted-model` — Open-weights or proprietary models hosted on our own controlled infrastructure.
 3. `optional-external-adapter` — Optional swappable vendor adapter only when explicitly authorized; never a hard core dependency.
 
+## Dual-Mode Core v0.1 (`auto` / `mobile` / `gpu`)
+
+Both the Python engine runtime (`core/`) and the TypeScript client/API mirror (`src/core/runtime/dual-mode.ts`) share the same sovereign execution architecture:
+- **Config (`core/config.py`)**: Reads `TAVANA_MODE` (`auto`, `mobile`, `gpu`), `TAVANA_GPU_URL`, `TAVANA_GPU_TOKEN`, `TAVANA_GPU_TIMEOUT`, `TAVANA_MAX_RAM_MB`, `TAVANA_PREFER_CPU`, `TAVANA_LOG_LEVEL`.
+- **Hardware (`core/hardware.py`)**: Detects OS, architecture, CPU cores, `/proc/meminfo` RAM, and GPU presence (`nvidia-smi`, Android `/dev/kgsl-3d0`, `/dev/mali0`, `/dev/dri`).
+- **Contracts (`core/contracts.py`)**: `BaseEngine`, `EngineCapabilities`, and `EngineResult` enforced across every specialized engine.
+- **Resource Manager (`core/resource_manager.py`)**: Thread-safe RAM-aware guard and job concurrency lock.
+- **Executor (`core/executor.py`)**: Chooses sovereign local (`mobile`) execution first in `auto` mode, escalating to self-hosted `gpu` only when required or when local RAM is insufficient and `gpu_server_url` is configured.
+
 ## 2. Layer Separation
 
 ```text

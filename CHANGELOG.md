@@ -16,6 +16,12 @@ All notable changes to `TAVANAverse-Beauty` are recorded here.
 - Created swappable adapter interfaces (`ai-provider`, `storage-adapter`, `platform-adapter`).
 - Built responsive mobile-first & desktop workspace shell with interactive views for Overview, Engine Registry, Feature Registry, Roadmap, Domain Specs (Avatars, Morph Rules A–J, Fashion/Accessories, Privacy, Workspaces), and Architecture/Docs.
 - Recorded Owner Strategic Mandate for full engineering and infrastructure sovereignty (first-party sovereign engines first; external APIs strictly optional adapters).
+- Added **Dual-Mode Core v0.1 & Model Registry v0.2** (`core/__init__.py`, `core/config.py`, `core/hardware.py`, `core/contracts.py`, `core/resource_manager.py`, `core/executor.py`, `core/model_registry.py`, `core/gpu_client.py`).
+- Added **Local / Dual-Mode Python Engine Modules (15)**: `photo_transformation.py`, `privacy_protection.py`, `media_library.py`, `beauty_makeup.py`, `skin_transformation.py`, `face_transformation.py`, `hair_hairstyle.py`, `video_transformation.py` (dual-mode ffmpeg/remote GPU), `api_sdk.py`, `clinic_simulation.py`, `body_transformation.py`, `avatar_production.py`, `accessories_styling.py`, `user_avatar_customization.py`, `motion_tracking.py`.
+- Added **GPU-Only Remote Engine Adapters (4)**: `fashion_virtual_tryon.py`, `continuous_morph.py`, `ai_generation.py`, `voice_character.py` (honestly raise `NotImplementedError` on `run_local()` and dispatch via `core/gpu_client.py` with URL scheme validation).
+- Added Python test suites (all **19/19 engines** covered): `tests/test_core.py`, `tests/test_photo.py`, `tests/test_registry.py`, `tests/test_privacy_media.py`, `tests/test_group2.py`, `tests/test_group3.py`, `tests/test_group4.py`, `tests/test_group5.py`, `tests/test_gpu_engines.py`, `tests/test_all_engines.py`, `tests/test_server.py`.
+- Added self-hosted unified Python server package (`server/unified_server.py`, `server/requirements.txt`, `server/install.sh`) and operational docs (`docs/ENGINE_REGISTRY.md`, `docs/HARDWARE_COMPATIBILITY.md`, `docs/TEST_REPORT.md`, `docs/DEPLOYMENT.md`).
+- Added TypeScript Dual-Mode Core mirror (`src/core/runtime/dual-mode.ts`) and surfaced it inside `ArchitectureView.tsx`.
 - Added automated test suite executed via `node --import tsx --test tests/*.test.ts`.
 
 ### Not Yet Implemented (Deferred per Roadmap)

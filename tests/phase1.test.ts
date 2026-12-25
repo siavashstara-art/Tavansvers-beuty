@@ -33,6 +33,11 @@ import {
 import { defaultLocaleRegistry, LocaleRegistry } from '../src/core/i18n/index.ts';
 import { enDictionary } from '../src/core/i18n/locales/en.ts';
 import { faDictionary } from '../src/core/i18n/locales/fa.ts';
+import {
+  DualModeExecutor,
+  LocalResourceGuard,
+  type DualModeEngine,
+} from '../src/core/runtime/dual-mode.ts';
 
 function collectKeys(obj: Record<string, unknown>, prefix = ''): string[] {
   const keys: string[] = [];
@@ -259,4 +264,60 @@ test('all 14 permanent docs, capacitor config, and valid PNG PWA icons exist', (
     const buf = fs.readFileSync(fullPath);
     assert.deepEqual(buf.subarray(0, 8), pngSignature, `Invalid PNG header: ${iconFile}`);
   }
+});
+
+test('TypeScript Dual-Mode Core mirrors local-first RAM-aware execution and GPU escalation', async () => {
+  const rm = new LocalResourceGuard(2048);
+  assert.equal(rm.canRun(512, 100), true);
+  assert.equal(rm.canRun(50, 100), false);
+  assert.equal(rm.canRun(8192, 4096), false);
+
+  const echoEngine: DualModeEngine<{ hello: string }, { echo: { hello: string } }> = {
+    capabilities: () => ({
+      name: 'echo',
+      supportsLocal: true,
+      supportsRemote: false,
+      minRamMbLocal: 1,
+      requiresGpu: false,
+    }),
+    runLocal: async (data) => ({ echo: data }),
+  };
+
+  const gpuOnlyEngine: DualModeEngine<{ frame: number }, { remoteFrame: number }> = {
+    capabilities: () => ({
+      name: 'gpu-only',
+      supportsLocal: false,
+      supportsRemote: true,
+      minRamMbLocal: 4096,
+      requiresGpu: true,
+    }),
+    runLocal: async () => {
+      throw new Error('local unsupported');
+    },
+    runRemote: async (data) => ({ remoteFrame: data.frame }),
+  };
+
+  const autoLocal = new DualModeExecutor(
+    { mode: 'auto', gpuServerUrl: '', gpuTimeoutSec: 120, maxRamMbLocal: 2048, preferCpu: true },
+    1024,
+    rm,
+  );
+  const localRes = await autoLocal.run(echoEngine, { hello: 'world' });
+  assert.equal(localRes.success, true);
+  assert.equal(localRes.modeUsed, 'mobile');
+  assert.equal(localRes.payload?.echo.hello, 'world');
+
+  const noGpuRes = await autoLocal.run(gpuOnlyEngine, { frame: 1 });
+  assert.equal(noGpuRes.success, false);
+  assert.ok(noGpuRes.error?.includes('no GPU server'));
+
+  const autoGpu = new DualModeExecutor(
+    { mode: 'auto', gpuServerUrl: 'https://gpu.internal.local', gpuTimeoutSec: 120, maxRamMbLocal: 2048, preferCpu: true },
+    256,
+    rm,
+  );
+  const gpuRes = await autoGpu.run(gpuOnlyEngine, { frame: 7 });
+  assert.equal(gpuRes.success, true);
+  assert.equal(gpuRes.modeUsed, 'gpu');
+  assert.equal(gpuRes.payload?.remoteFrame, 7);
 });
