@@ -1,6 +1,6 @@
 Pillow>=10.0.0
 numpy>=1.24.0
-mediapipe>=0.10.0
+mediapipe>=1.5.0
 
 # GPU-only (optional — install on self-hosted GPU worker only):
 # torch>=2.0.0
