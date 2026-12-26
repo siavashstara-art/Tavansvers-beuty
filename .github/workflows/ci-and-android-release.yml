@@ -1,0 +1,251 @@
+name: TAVANAverse Beauty CI/CD & Android APK/AAB
+
+on:
+  push:
+    branches: [main, master]
+    tags: ["v*"]
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:
+    inputs:
+      app_version:
+        description: "Release version label (e.g. 0.2.0)"
+        required: false
+        default: "0.2.0"
+      create_release:
+        description: "Publish GitHub Release with APK/AAB artifacts"
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tavana-cicd-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify-and-web-artifacts:
+    name: Verify, Test, Security Check & Web/PWA Artifact
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Block committed keystores or .env secrets
+        run: |
+          set -euo pipefail
+          BAD_FILES="$(git ls-files '*.jks' '*.keystore' '*.p12' 'keystore.properties' 'android/local.properties' '.env' '.env.local' '.env.production' || true)"
+          if [ -n "$BAD_FILES" ]; then
+            echo "[ERROR] Forbidden secret/keystore files tracked in git:" >&2
+            echo "$BAD_FILES" >&2
+            exit 1
+          fi
+          echo "[OK] No tracked keystores or .env secret files found."
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: TypeScript typecheck
+        run: npm run lint
+
+      - name: Run TypeScript & Web client tests
+        run: npm test
+
+      - name: Run Python core, engines & API tests
+        run: npm run test:py
+
+      - name: Build production Web/PWA bundle
+        env:
+          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
+        run: npm run build
+
+      - name: Package Web/PWA dist artifact & SHA-256 checksum
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/web
+          tar -czf artifacts/web/tavanaverse-beauty-web-pwa.tar.gz -C dist .
+          (cd artifacts/web && sha256sum tavanaverse-beauty-web-pwa.tar.gz > SHA256SUMS.txt)
+
+      - name: Upload Web/PWA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tavanaverse-beauty-web-pwa
+          path: artifacts/web/
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Upload raw dist for Android job
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-dist-internal
+          path: dist/
+          retention-days: 1
+          if-no-files-found: error
+
+  android-apk-aab:
+    name: Build Android APK & AAB Artifacts
+    needs: verify-and-web-artifacts
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      APP_VERSION: ${{ inputs.app_version || (startsWith(github.ref, 'refs/tags/v') && github.ref_name) || format('0.2.0-ci.{0}', github.run_number) }}
+      VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup Java 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Download built Web/PWA dist/
+        uses: actions/download-artifact@v4
+        with:
+          name: web-dist-internal
+          path: dist/
+
+      - name: Install npm deps & prepare hardened Capacitor Android project
+        run: |
+          set -euo pipefail
+          npm install --no-audit --no-fund
+          chmod +x scripts/prepare-android-ci.sh
+          bash scripts/prepare-android-ci.sh
+
+      - name: Decode release keystore into ephemeral runner temp dir (if configured)
+        id: signing
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -n "${KEYSTORE_B64:-}" ] && [ -n "${KEYSTORE_PASS:-}" ] && [ -n "${KEY_ALIAS:-}" ] && [ -n "${KEY_PASS:-}" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/tavana-release.jks"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+            echo "[OK] Release keystore prepared in runner temp dir."
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "[WARN] Signing secrets not configured; building unsigned release artifacts honestly."
+          fi
+
+      - name: Build Debug APK, Release APK, and Release AAB
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ steps.signing.outputs.signed == 'true' && format('{0}/tavana-release.jks', runner.temp) || '' }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          cd android
+          ./gradlew --no-daemon assembleDebug assembleRelease bundleRelease
+
+      - name: Collect APK/AAB artifacts & compute SHA-256 checksums
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/android
+          cp android/app/build/outputs/apk/debug/app-debug.apk \
+             artifacts/android/tavanaverse-beauty-debug.apk
+
+          if [ "${{ steps.signing.outputs.signed }}" = "true" ]; then
+            cp android/app/build/outputs/apk/release/app-release.apk \
+               artifacts/android/tavanaverse-beauty-release-signed.apk
+            cp android/app/build/outputs/bundle/release/app-release.aab \
+               artifacts/android/tavanaverse-beauty-release-signed.aab
+          else
+            cp android/app/build/outputs/apk/release/app-release-unsigned.apk \
+               artifacts/android/tavanaverse-beauty-release-unsigned.apk
+            cp android/app/build/outputs/bundle/release/app-release.aab \
+               artifacts/android/tavanaverse-beauty-release-unsigned.aab
+          fi
+
+          (cd artifacts/android && sha256sum *.apk *.aab > SHA256SUMS.txt)
+          ls -lh artifacts/android
+
+      - name: Upload Debug APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tavanaverse-beauty-debug-apk
+          path: artifacts/android/tavanaverse-beauty-debug.apk
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Upload Release APK & AAB artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: tavanaverse-beauty-release-android
+          path: |
+            artifacts/android/tavanaverse-beauty-release-*
+            artifacts/android/SHA256SUMS.txt
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Write mobile-friendly Job Summary
+        if: always()
+        run: |
+          {
+            echo "### TAVANAverse Beauty — Android Build Summary"
+            echo "- **Version:** \`${APP_VERSION}\`"
+            echo "- **Signed Release:** \`${{ steps.signing.outputs.signed || 'false' }}\`"
+            echo "- **Artifacts:** \`tavanaverse-beauty-debug-apk\`, \`tavanaverse-beauty-release-android\`, \`tavanaverse-beauty-web-pwa\`"
+            if [ -f artifacts/android/SHA256SUMS.txt ]; then
+              echo ""
+              echo "\`\`\`"
+              cat artifacts/android/SHA256SUMS.txt
+              echo "\`\`\`"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Always shred ephemeral keystore from runner
+        if: always()
+        run: rm -f "$RUNNER_TEMP/tavana-release.jks"
+
+  github-release:
+    name: Publish Automated GitHub Release
+    needs: [verify-and-web-artifacts, android-apk-aab]
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.create_release == true
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download Web & Android artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets/
+
+      - name: Flatten release assets
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          find release-assets -type f ! -path "*/web-dist-internal/*" -exec cp {} out/ \;
+          ls -lh out
+
+      - name: Create or update GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('v{0}-build.{1}', inputs.app_version || '0.2.0', github.run_number) }}
+          generate_release_notes: true
+          files: out/*

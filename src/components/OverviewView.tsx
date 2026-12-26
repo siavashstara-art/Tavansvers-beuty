@@ -17,7 +17,10 @@ export type AppSectionId =
   | 'features'
   | 'domains'
   | 'roadmap'
-  | 'architecture';
+  | 'architecture'
+  | 'profiles'
+  | 'vault'
+  | 'studio';
 
 interface OverviewViewProps {
   t: TranslationDictionary;

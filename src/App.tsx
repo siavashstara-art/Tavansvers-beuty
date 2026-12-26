@@ -7,6 +7,9 @@ import { FeatureRegistryView } from './components/FeatureRegistryView.tsx';
 import { DomainsView } from './components/DomainsView.tsx';
 import { RoadmapView } from './components/RoadmapView.tsx';
 import { ArchitectureView } from './components/ArchitectureView.tsx';
+import { BeautyProfilesView } from './components/BeautyProfilesView.tsx';
+import { EncryptedArchiveView } from './components/EncryptedArchiveView.tsx';
+import { ClientStudioView } from './components/ClientStudioView.tsx';
 
 export default function App() {
   const { localeCode, direction, t, togglePrimaryLocale } = useLocale();
@@ -26,6 +29,15 @@ export default function App() {
     >
       {activeSection === 'overview' && (
         <OverviewView t={t} direction={direction} onNavigate={handleNavigate} />
+      )}
+      {activeSection === 'studio' && (
+        <ClientStudioView t={t} localeCode={localeCode} />
+      )}
+      {activeSection === 'profiles' && (
+        <BeautyProfilesView t={t} localeCode={localeCode} />
+      )}
+      {activeSection === 'vault' && (
+        <EncryptedArchiveView t={t} localeCode={localeCode} />
       )}
       {activeSection === 'engines' && (
         <EngineRegistryView t={t} localeCode={localeCode} />

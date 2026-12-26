@@ -10,6 +10,9 @@ export const faDictionary: TranslationDictionary = {
     domains: 'مشخصات محصول',
     roadmap: 'نقشه راه',
     architecture: 'معماری و اسناد',
+    profiles: 'پروفایل‌های زیبایی',
+    vault: 'آرشیو رمزنگاری‌شده',
+    studio: 'استودیو کلاینت',
   },
   actions: {
     switchLanguage: 'English',

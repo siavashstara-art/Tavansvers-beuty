@@ -1,8 +1,36 @@
 node_modules/
 build/
 dist/
+dev-dist/
 coverage/
 .DS_Store
 *.log
+
+# Secrets & environment files (never commit!)
 .env*
 !.env.example
+*.jks
+*.keystore
+*.p12
+*.pem
+*.key
+keystore.properties
+local.properties
+
+# Android & Gradle build outputs / artifacts
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/keystore.properties
+*.apk
+*.aab
+*.idsig
+
+# Python & local SQLite data
+__pycache__/
+*.pyc
+*.pyo
+*.db
+*.db-shm
+*.db-wal

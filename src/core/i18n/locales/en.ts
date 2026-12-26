@@ -8,6 +8,9 @@ export const enDictionary = {
     domains: 'Product Specs',
     roadmap: 'Roadmap',
     architecture: 'Architecture',
+    profiles: 'Beauty Profiles',
+    vault: 'Encrypted Vault',
+    studio: 'Client Studio',
   },
   actions: {
     switchLanguage: 'فارسی',

@@ -7,6 +7,9 @@ import {
   Milestone,
   Layers,
   Globe,
+  Database,
+  ShieldCheck,
+  Sliders,
 } from 'lucide-react';
 import type { TranslationDictionary } from '../core/i18n/index.ts';
 import type { AppSectionId } from './OverviewView.tsx';
@@ -30,6 +33,9 @@ export function AppShell({
 }: AppShellProps) {
   const navItems: { id: AppSectionId; label: string; icon: typeof Compass }[] = [
     { id: 'overview', label: t.nav.overview, icon: Compass },
+    { id: 'studio', label: t.nav.studio, icon: Sliders },
+    { id: 'profiles', label: t.nav.profiles, icon: Database },
+    { id: 'vault', label: t.nav.vault, icon: ShieldCheck },
     { id: 'engines', label: t.nav.engines, icon: Cpu },
     { id: 'features', label: t.nav.features, icon: ListChecks },
     { id: 'domains', label: t.nav.domains, icon: BookOpen },
@@ -38,7 +44,13 @@ export function AppShell({
   ];
 
   // Mobile thumb-zone bottom bar: 5 primary destinations (Android/PWA ergonomic cap)
-  const mobileBottomItems = navItems.slice(0, 5);
+  const mobileBottomItems = [
+    navItems[0], // overview
+    navItems[1], // studio
+    navItems[2], // profiles
+    navItems[3], // vault
+    navItems[4], // engines
+  ];
 
   return (
     <div className="min-h-screen bg-[#09090B] text-[#FAF3E3] flex flex-col lg:flex-row">
