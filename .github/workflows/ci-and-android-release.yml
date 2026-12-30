@@ -121,6 +121,24 @@ jobs:
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
 
+      - name: Accept Android SDK licenses & install platform 35
+        shell: bash
+        run: |
+          SDKMANAGER="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER="$(command -v sdkmanager)"
+          fi
+          set +o pipefail
+          yes | "$SDKMANAGER" --licenses > /dev/null
+          STATUS=${PIPESTATUS[1]}
+          set -o pipefail
+          if [ "$STATUS" -ne 0 ]; then
+            echo "[ERROR] sdkmanager --licenses exited with code $STATUS" >&2
+            exit "$STATUS"
+          fi
+          "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0" > /dev/null
+          echo "[OK] Android SDK licenses accepted and android-35 ready."
+
       - name: Download built Web/PWA dist/
         uses: actions/download-artifact@v4
         with:

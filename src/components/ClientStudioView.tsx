@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import {
   Sliders,
   Upload,
@@ -35,7 +35,13 @@ import { EncryptedArchive } from '../core/adapters/encrypted-archive.ts';
 import { ENGINE_REGISTRY } from '../core/registry/index.ts';
 import type { TranslationDictionary } from '../core/i18n/index.ts';
 import { PhotoEditorView } from './PhotoEditorView.tsx';
-import { PosterMakerView } from './PosterMakerView.tsx';
+
+const PosterMakerView = lazy(() =>
+  import('./PosterMakerView.tsx').then((m) => ({ default: m.PosterMakerView })),
+);
+const FaceBlurView = lazy(() =>
+  import('./FaceBlurView.tsx').then((m) => ({ default: m.FaceBlurView })),
+);
 
 interface ClientStudioViewProps {
   t: TranslationDictionary;
@@ -52,7 +58,10 @@ interface FileMeta {
 
 export function ClientStudioView({ t: _t, localeCode }: ClientStudioViewProps) {
   const isFa = localeCode === 'fa';
-  const [studioTab, setStudioTab] = useState<'photo' | 'poster' | 'clinic'>('photo');
+  const [studioTab, setStudioTab] = useState<'photo' | 'blur' | 'poster' | 'clinic'>('photo');
+  const [sharedToBlur, setSharedToBlur] = useState<{ file: File; nonce: number } | null>(null);
+  const [sharedToPoster, setSharedToPoster] = useState<{ file: File; nonce: number } | null>(null);
+  const handoffNonceRef = useRef<number>(0);
   const [sourceFile, setSourceFile] = useState<File | null>(null);
   const [meta, setMeta] = useState<FileMeta | null>(null);
   const [beforeBitmap, setBeforeBitmap] = useState<ImageBitmap | null>(null);
@@ -380,7 +389,7 @@ export function ClientStudioView({ t: _t, localeCode }: ClientStudioViewProps) {
       <div
         role="tablist"
         aria-label={isFa ? 'بخش‌های استودیو' : 'Studio sections'}
-        className="max-w-2xl mx-auto grid grid-cols-3 gap-1.5 rounded-2xl border border-[#D4AF37]/25 bg-[#0D0B09] p-1.5"
+        className="max-w-2xl mx-auto grid grid-cols-2 sm:grid-cols-4 gap-1.5 rounded-2xl border border-[#D4AF37]/25 bg-[#0D0B09] p-1.5"
       >
         <button
           type="button"
@@ -394,6 +403,19 @@ export function ClientStudioView({ t: _t, localeCode }: ClientStudioViewProps) {
           }`}
         >
           {isFa ? 'ویرایشگر عکس' : 'Photo Editor'}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={studioTab === 'blur'}
+          onClick={() => setStudioTab('blur')}
+          className={`min-h-[42px] rounded-xl text-xs font-semibold px-1.5 transition-colors cursor-pointer ${
+            studioTab === 'blur'
+              ? 'bg-[#D4AF37]/20 text-[#FAF3E3] border border-[#D4AF37]/45'
+              : 'text-[#B8A98E] border border-transparent hover:text-[#FAF3E3]'
+          }`}
+        >
+          {isFa ? 'تار کردن چهره' : 'Face Blur'}
         </button>
         <button
           type="button"
@@ -424,9 +446,47 @@ export function ClientStudioView({ t: _t, localeCode }: ClientStudioViewProps) {
       </div>
 
       {studioTab === 'photo' ? (
-        <PhotoEditorView localeCode={localeCode} />
+        <PhotoEditorView
+          localeCode={localeCode}
+          onSendToBlur={(file) => {
+            handoffNonceRef.current += 1;
+            setSharedToBlur({ file, nonce: handoffNonceRef.current });
+            setStudioTab('blur');
+          }}
+          onSendToPoster={(file) => {
+            handoffNonceRef.current += 1;
+            setSharedToPoster({ file, nonce: handoffNonceRef.current });
+            setStudioTab('poster');
+          }}
+        />
+      ) : studioTab === 'blur' ? (
+        <Suspense
+          fallback={
+            <div className="py-16 text-center text-xs text-[#B8A98E]">
+              {isFa ? 'در حال بارگذاری...' : 'Loading...'}
+            </div>
+          }
+        >
+          <FaceBlurView
+            localeCode={localeCode}
+            incomingFile={sharedToBlur}
+            onSendToPoster={(file) => {
+              handoffNonceRef.current += 1;
+              setSharedToPoster({ file, nonce: handoffNonceRef.current });
+              setStudioTab('poster');
+            }}
+          />
+        </Suspense>
       ) : studioTab === 'poster' ? (
-        <PosterMakerView localeCode={localeCode} />
+        <Suspense
+          fallback={
+            <div className="py-16 text-center text-xs text-[#B8A98E]">
+              {isFa ? 'در حال بارگذاری...' : 'Loading...'}
+            </div>
+          }
+        >
+          <PosterMakerView localeCode={localeCode} incomingFile={sharedToPoster} />
+        </Suspense>
       ) : (
         <div className="space-y-8">
       <header className="border-b border-[#D4AF37]/20 pb-6 space-y-2">

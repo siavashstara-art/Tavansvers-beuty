@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  POSTER_COPY_PRESETS,
   POSTER_SIZES,
   POSTER_TEMPLATES,
   clampScrimOpacity,
@@ -11,16 +12,22 @@ import {
   normalizePosterText,
   wrapTextLines,
 } from '../src/core/poster/render.ts';
+import {
+  clearSalonBranding,
+  loadSalonBranding,
+  saveSalonBranding,
+} from '../src/core/poster/branding.ts';
 
-test('poster registry defines exactly 3 templates and 3 sizes', () => {
+test('poster registry defines 5 templates, 3 sizes, and ready-made copy presets', () => {
   assert.deepEqual(
     POSTER_TEMPLATES.map((t) => t.id),
-    ['overlay', 'magazine', 'promo'],
+    ['overlay', 'magazine', 'promo', 'before-after', 'pricelist'],
   );
   assert.deepEqual(
     POSTER_SIZES.map((s) => s.id),
     ['1:1', '4:5', '9:16'],
   );
+  assert.ok(POSTER_COPY_PRESETS.length >= 4);
   assert.deepEqual(getPosterSize('1:1'), {
     id: '1:1',
     width: 1080,
@@ -41,11 +48,14 @@ test('clampScrimOpacity maps 0..100 safely into 0..0.92', () => {
   assert.equal(clampScrimOpacity(Number.NaN), 0.55);
 });
 
-test('normalizePosterText omits blank/whitespace fields cleanly', () => {
+test('normalizePosterText trims fields and omits blank/whitespace values cleanly', () => {
   const empty = normalizePosterText({
     template: 'overlay',
+    salonName: '  ',
     title: '   ',
     subtitle: '',
+    priceText: '',
+    phoneText: '\t',
     orderText: '\n\t',
     badgeText: '۲۰٪ تخفیف',
   });
@@ -54,13 +64,19 @@ test('normalizePosterText omits blank/whitespace fields cleanly', () => {
 
   const promo = normalizePosterText({
     template: 'promo',
+    salonName: '  سالن توانا  ',
     title: '  پکیج ویژه عروس  ',
     subtitle: '',
+    priceText: '۱,۵۰۰,۰۰۰ تومان',
+    phoneText: '09120000000',
     orderText: 'رزرو از دایرکت',
     badgeText: '۲۰٪ تخفیف',
   });
   assert.equal(promo.hasAnyText, true);
+  assert.equal(promo.salonName, 'سالن توانا');
   assert.equal(promo.title, 'پکیج ویژه عروس');
+  assert.equal(promo.priceText, '۱,۵۰۰,۰۰۰ تومان');
+  assert.equal(promo.phoneText, '09120000000');
   assert.equal(promo.subtitle, '');
   assert.equal(promo.orderText, 'رزرو از دایرکت');
   assert.equal(promo.badgeText, '۲۰٪ تخفیف');
@@ -116,4 +132,64 @@ test('fitWrappedText steps font size down for long Persian titles without clippi
   const blank = fitWrappedText('  ', 500, 180, 68, 28, 1.32, () => 0);
   assert.deepEqual(blank.lines, []);
   assert.equal(blank.totalHeight, 0);
+});
+
+test('salon branding helpers fail safely without localStorage and round-trip when present', () => {
+  // Node has no localStorage by default
+  const orig = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  if (!orig) {
+    assert.deepEqual(loadSalonBranding(), { salonName: '', phoneText: '', logoDataUrl: null });
+    assert.equal(saveSalonBranding({ salonName: 'Test', phoneText: '0912', logoDataUrl: null }), false);
+    clearSalonBranding();
+  }
+
+  const store = new Map<string, string>();
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+      removeItem: (k: string) => {
+        store.delete(k);
+      },
+    },
+  });
+
+  try {
+    assert.equal(
+      saveSalonBranding({
+        salonName: '  سالن توانا  ',
+        phoneText: ' 09120000000 ',
+        logoDataUrl: 'data:image/png;base64,AAAA',
+      }),
+      true,
+    );
+    assert.deepEqual(loadSalonBranding(), {
+      salonName: 'سالن توانا',
+      phoneText: '09120000000',
+      logoDataUrl: 'data:image/png;base64,AAAA',
+    });
+
+    // Reject non-image data URLs
+    assert.equal(
+      saveSalonBranding({
+        salonName: 'سالن توانا',
+        phoneText: '',
+        logoDataUrl: 'https://evil.example/logo.png',
+      }),
+      true,
+    );
+    assert.equal(loadSalonBranding().logoDataUrl, null);
+
+    clearSalonBranding();
+    assert.deepEqual(loadSalonBranding(), { salonName: '', phoneText: '', logoDataUrl: null });
+  } finally {
+    if (orig) {
+      Object.defineProperty(globalThis, 'localStorage', orig);
+    } else {
+      delete (globalThis as { localStorage?: unknown }).localStorage;
+    }
+  }
 });

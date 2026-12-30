@@ -11,6 +11,12 @@ import {
   CheckCircle2,
   Crop,
   SlidersHorizontal,
+  LayoutTemplate,
+  Camera,
+  Server,
+  Sparkles,
+  Scissors,
+  Square,
 } from 'lucide-react';
 import {
   DEFAULT_ADJUSTMENTS,
@@ -28,9 +34,19 @@ import {
   isNativeCapacitorRuntime,
   saveOrSharePhoto,
 } from '../core/photo/save.ts';
+import {
+  createPhotoEnginePair,
+  type PhotoServerTask,
+} from '../core/photo/provider.ts';
+import {
+  EngineError,
+  type EngineHealthStatus,
+} from '../core/engines/provider.ts';
 
 interface PhotoEditorViewProps {
   localeCode: string;
+  onSendToBlur?: (file: File) => void;
+  onSendToPoster?: (file: File) => void;
 }
 
 const CROP_OPTIONS: { id: CropPreset; labelFa: string; labelEn: string }[] = [
@@ -40,11 +56,18 @@ const CROP_OPTIONS: { id: CropPreset; labelFa: string; labelEn: string }[] = [
   { id: '9:16', labelFa: '9:16', labelEn: '9:16' },
 ];
 
-export function PhotoEditorView({ localeCode }: PhotoEditorViewProps) {
+export function PhotoEditorView({
+  localeCode,
+  onSendToBlur,
+  onSendToPoster,
+}: PhotoEditorViewProps) {
   const isFa = localeCode === 'fa';
   const isNative = isNativeCapacitorRuntime();
 
+  const [photoEngine] = useState(() => createPhotoEnginePair());
+
   const [photo, setPhoto] = useState<DecodedPhoto | null>(null);
+  const [hasServerResult, setHasServerResult] = useState<boolean>(false);
   const [fileName, setFileName] = useState<string>('');
   const [adjustments, setAdjustments] = useState<PhotoAdjustments>({
     ...DEFAULT_ADJUSTMENTS,
@@ -54,14 +77,26 @@ export function PhotoEditorView({ localeCode }: PhotoEditorViewProps) {
   const [splitPos, setSplitPos] = useState<number>(0.5);
   const [loading, setLoading] = useState<boolean>(false);
   const [saving, setSaving] = useState<boolean>(false);
+  const [handingOff, setHandingOff] = useState<'blur' | 'poster' | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  // Server + GPU state (consent-gated, zero API keys in UI)
+  const [serverPanelOpen, setServerPanelOpen] = useState<boolean>(false);
+  const [serverConsent, setServerConsent] = useState<boolean>(false);
+  const [serverHealth, setServerHealth] = useState<EngineHealthStatus | null>(null);
+  const [checkingServer, setCheckingServer] = useState<boolean>(false);
+  const [serverBusy, setServerBusy] = useState<PhotoServerTask | null>(null);
+  const [serverProgress, setServerProgress] = useState<string | null>(null);
 
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const beforeScratchRef = useRef<HTMLCanvasElement | null>(null);
   const afterScratchRef = useRef<HTMLCanvasElement | null>(null);
   const photoRef = useRef<DecodedPhoto | null>(null);
+  const originalPhotoRef = useRef<DecodedPhoto | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const cameraInputRef = useRef<HTMLInputElement | null>(null);
+  const serverAbortRef = useRef<AbortController | null>(null);
   const draggingRef = useRef<boolean>(false);
   const rafRef = useRef<number | null>(null);
 
@@ -71,9 +106,14 @@ export function PhotoEditorView({ localeCode }: PhotoEditorViewProps) {
       if (rafRef.current !== null) {
         cancelAnimationFrame(rafRef.current);
       }
-      if (photoRef.current) {
+      serverAbortRef.current?.abort();
+      if (photoRef.current && photoRef.current !== originalPhotoRef.current) {
         photoRef.current.dispose();
-        photoRef.current = null;
+      }
+      photoRef.current = null;
+      if (originalPhotoRef.current) {
+        originalPhotoRef.current.dispose();
+        originalPhotoRef.current = null;
       }
       if (beforeScratchRef.current) {
         beforeScratchRef.current.width = 0;
@@ -98,8 +138,9 @@ export function PhotoEditorView({ localeCode }: PhotoEditorViewProps) {
       afterScratchRef.current = document.createElement('canvas');
     }
 
+    const refSource = originalPhotoRef.current ?? currentPhoto;
     const beforeCanvas = renderAdjustedPhoto(
-      currentPhoto.previewCanvas,
+      refSource.previewCanvas,
       adjustments,
       beforeScratchRef.current,
       true, // skip color adjustments for Before reference (matches rotate/crop)
@@ -196,11 +237,18 @@ export function PhotoEditorView({ localeCode }: PhotoEditorViewProps) {
     setLoading(true);
     try {
       const decoded = await decodeNormalizedPhoto(file);
-      if (photoRef.current) {
+      if (photoRef.current && photoRef.current !== originalPhotoRef.current) {
         photoRef.current.dispose();
       }
+      if (originalPhotoRef.current) {
+        originalPhotoRef.current.dispose();
+      }
+      originalPhotoRef.current = decoded;
       photoRef.current = decoded;
       setPhoto(decoded);
+      setHasServerResult(false);
+      setServerConsent(false);
+      setServerProgress(null);
       setFileName(file.name);
       setAdjustments({ ...DEFAULT_ADJUSTMENTS });
       setShowOriginal(false);
@@ -251,14 +299,111 @@ export function PhotoEditorView({ localeCode }: PhotoEditorViewProps) {
   };
 
   const handleReset = () => {
+    if (photoRef.current && originalPhotoRef.current && photoRef.current !== originalPhotoRef.current) {
+      photoRef.current.dispose();
+      photoRef.current = originalPhotoRef.current;
+      setPhoto(originalPhotoRef.current);
+      setHasServerResult(false);
+    }
     setAdjustments({ ...DEFAULT_ADJUSTMENTS });
     setShowOriginal(false);
     setCompareMode(false);
     setSplitPos(0.5);
     setErrorMsg(null);
     setStatusMsg(
-      isFa ? 'تمام تنظیمات به حالت اولیه بازگشتند.' : 'All adjustments reset.',
+      isFa ? 'عکس و تمام تنظیمات به حالت اصلی بازگشتند.' : 'Reverted to original photo and settings.',
     );
+  };
+
+  const handleCheckServer = async () => {
+    setCheckingServer(true);
+    try {
+      const health = await photoEngine.server.checkHealth();
+      setServerHealth(health);
+    } finally {
+      setCheckingServer(false);
+    }
+  };
+
+  const handleRunServerTask = async (task: PhotoServerTask) => {
+    const currentPhoto = photoRef.current;
+    if (!currentPhoto || serverBusy) return;
+
+    setErrorMsg(null);
+    setStatusMsg(null);
+    setServerBusy(task);
+    setServerProgress(isFa ? 'در حال آماده‌سازی عکس...' : 'Preparing photo...');
+
+    const controller = new AbortController();
+    serverAbortRef.current = controller;
+
+    try {
+      const inputBlob = await photoEngine.local.run({
+        image: await canvasToExportBlob(currentPhoto.sourceCanvas, 'image/jpeg', 0.92),
+        options: { adjustments, outputMime: 'image/jpeg', quality: 0.92 },
+      });
+
+      const result = await photoEngine.server.run({
+        image: inputBlob.output,
+        options: { task, scale: 2 },
+        consent: {
+          granted: serverConsent,
+          grantedAtIso: serverConsent ? new Date().toISOString() : undefined,
+          scope: 'photo',
+        },
+        signal: controller.signal,
+        onProgress: (stage, qPos) => {
+          if (stage === 'uploading') {
+            setServerProgress(isFa ? 'در حال ارسال موقت به سرور...' : 'Uploading temporarily...');
+          } else if (stage === 'queued') {
+            setServerProgress(
+              isFa
+                ? `در صف GPU${qPos ? ` (نوبت ${qPos})` : ''}...`
+                : `Queued on GPU${qPos ? ` (#${qPos})` : ''}...`,
+            );
+          } else if (stage === 'processing') {
+            setServerProgress(isFa ? 'در حال پردازش روی GPU...' : 'Processing on GPU...');
+          } else if (stage === 'done') {
+            setServerProgress(isFa ? 'در حال دریافت خروجی...' : 'Downloading result...');
+          }
+        },
+      });
+
+      const decoded = await decodeNormalizedPhoto(result.output);
+      if (photoRef.current && photoRef.current !== originalPhotoRef.current) {
+        photoRef.current.dispose();
+      }
+      photoRef.current = decoded;
+      setPhoto(decoded);
+      setHasServerResult(true);
+      setAdjustments({ ...DEFAULT_ADJUSTMENTS });
+      setCompareMode(true);
+      setSplitPos(0.5);
+      setStatusMsg(
+        result.message ||
+          (isFa
+            ? 'خروجی سرور GPU دریافت شد.'
+            : 'GPU server output received.'),
+      );
+    } catch (err) {
+      if (err instanceof EngineError) {
+        if (err.code === 'CANCELLED') {
+          setStatusMsg(err.message);
+        } else {
+          setErrorMsg(err.message);
+        }
+      } else {
+        setErrorMsg(
+          isFa
+            ? 'ارتباط با سرور GPU برقرار نشد. می‌توانید از ویرایش آفلاین بالا استفاده کنید.'
+            : 'GPU server unavailable. You can continue using offline editing.',
+        );
+      }
+    } finally {
+      serverAbortRef.current = null;
+      setServerBusy(null);
+      setServerProgress(null);
+    }
   };
 
   const handleSave = async () => {
@@ -327,6 +472,36 @@ export function PhotoEditorView({ localeCode }: PhotoEditorViewProps) {
     }
   };
 
+  const handleHandoff = async (target: 'blur' | 'poster') => {
+    const currentPhoto = photoRef.current;
+    const callback = target === 'blur' ? onSendToBlur : onSendToPoster;
+    if (!currentPhoto || !callback || saving || handingOff) return;
+
+    setHandingOff(target);
+    setErrorMsg(null);
+    let exportCanvas: HTMLCanvasElement | null = null;
+    try {
+      exportCanvas = renderAdjustedPhoto(currentPhoto.sourceCanvas, adjustments);
+      const blob = await canvasToExportBlob(exportCanvas, 'image/jpeg', 0.92);
+      const base = fileName.replace(/\.[^.]+$/, '') || 'photo';
+      const suffix = target === 'blur' ? '_edited.jpg' : '_for_poster.jpg';
+      const file = new File([blob], `${base}${suffix}`, { type: 'image/jpeg' });
+      callback(file);
+    } catch (err) {
+      setErrorMsg(
+        isFa
+          ? `خطا در ارسال عکس: ${err instanceof Error ? err.message : String(err)}`
+          : `Handoff failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    } finally {
+      if (exportCanvas) {
+        exportCanvas.width = 0;
+        exportCanvas.height = 0;
+      }
+      setHandingOff(null);
+    }
+  };
+
   const updatePointerSplit = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const canvas = previewCanvasRef.current;
     if (!canvas) return;
@@ -347,7 +522,7 @@ export function PhotoEditorView({ localeCode }: PhotoEditorViewProps) {
     { key: 'warmth', labelFa: 'گرما', labelEn: 'Warmth' },
   ];
 
-  const modified = !isDefaultAdjustments(adjustments);
+  const modified = !isDefaultAdjustments(adjustments) || hasServerResult;
 
   return (
     <div
@@ -397,11 +572,19 @@ export function PhotoEditorView({ localeCode }: PhotoEditorViewProps) {
         </div>
       )}
 
-      {/* Hidden file input */}
+      {/* Hidden gallery & camera file inputs */}
       <input
         ref={fileInputRef}
         type="file"
         accept="image/*"
+        onChange={handleChoosePhoto}
+        className="hidden"
+      />
+      <input
+        ref={cameraInputRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
         onChange={handleChoosePhoto}
         className="hidden"
       />
@@ -462,15 +645,25 @@ export function PhotoEditorView({ localeCode }: PhotoEditorViewProps) {
             </div>
 
             {/* Quick action row below preview */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
               <button
                 type="button"
-                disabled={loading}
+                disabled={loading || serverBusy !== null}
                 onClick={() => fileInputRef.current?.click()}
                 className="min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#D4AF37]/35 bg-[#12100E] px-2 text-xs font-semibold text-[#F0DEC0] hover:bg-[#191612] cursor-pointer disabled:opacity-50"
               >
                 <ImagePlus className="h-4 w-4 text-[#D4AF37] shrink-0" />
-                <span className="truncate">{isFa ? 'تغییر عکس' : 'Change'}</span>
+                <span className="truncate">{isFa ? 'گالری' : 'Gallery'}</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={loading || serverBusy !== null}
+                onClick={() => cameraInputRef.current?.click()}
+                className="min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#D4AF37]/35 bg-[#12100E] px-2 text-xs font-semibold text-[#F0DEC0] hover:bg-[#191612] cursor-pointer disabled:opacity-50"
+              >
+                <Camera className="h-4 w-4 text-[#D4AF37] shrink-0" />
+                <span className="truncate">{isFa ? 'دوربین' : 'Camera'}</span>
               </button>
 
               <button
@@ -508,10 +701,10 @@ export function PhotoEditorView({ localeCode }: PhotoEditorViewProps) {
                 type="button"
                 disabled={!modified && !compareMode}
                 onClick={handleReset}
-                className="min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#D4AF37]/30 bg-[#12100E] px-2 text-xs font-semibold text-[#F0DEC0] hover:bg-[#191612] cursor-pointer disabled:opacity-40"
+                className="col-span-2 sm:col-span-1 min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#D4AF37]/30 bg-[#12100E] px-2 text-xs font-semibold text-[#F0DEC0] hover:bg-[#191612] cursor-pointer disabled:opacity-40"
               >
                 <RotateCcw className="h-4 w-4 text-[#D4AF37] shrink-0" />
-                <span className="truncate">{isFa ? 'بازنشانی' : 'Reset'}</span>
+                <span className="truncate">{isFa ? 'بازگشت به اصل' : 'Original'}</span>
               </button>
             </div>
           </>
@@ -522,7 +715,7 @@ export function PhotoEditorView({ localeCode }: PhotoEditorViewProps) {
             </div>
             <div className="space-y-1">
               <p className="text-sm font-semibold text-[#FAF3E3]">
-                {isFa ? 'یک عکس از گوشی انتخاب کنید' : 'Choose a photo from your device'}
+                {isFa ? 'عکس را از گالری یا دوربین انتخاب کنید' : 'Choose from gallery or take a photo'}
               </p>
               <p className="text-xs text-[#B8A98E]">
                 {isFa
@@ -530,23 +723,34 @@ export function PhotoEditorView({ localeCode }: PhotoEditorViewProps) {
                   : 'JPG, PNG, or WebP — automatic EXIF orientation fix and memory guard.'}
               </p>
             </div>
-            <button
-              type="button"
-              disabled={loading}
-              onClick={() => fileInputRef.current?.click()}
-              className="w-full sm:w-auto min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#F0DEC0] px-6 text-sm font-bold text-[#09090B] cursor-pointer disabled:opacity-60"
-            >
-              <ImagePlus className="h-4 w-4" />
-              <span>
-                {loading
-                  ? isFa
-                    ? 'در حال باز کردن...'
-                    : 'Loading...'
-                  : isFa
-                    ? 'انتخاب عکس'
-                    : 'Choose Photo'}
-              </span>
-            </button>
+            <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5">
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() => fileInputRef.current?.click()}
+                className="w-full sm:w-auto min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#F0DEC0] px-6 text-sm font-bold text-[#09090B] cursor-pointer disabled:opacity-60"
+              >
+                <ImagePlus className="h-4 w-4" />
+                <span>
+                  {loading
+                    ? isFa
+                      ? 'در حال باز کردن...'
+                      : 'Loading...'
+                    : isFa
+                      ? 'انتخاب از گالری'
+                      : 'Choose from Gallery'}
+                </span>
+              </button>
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() => cameraInputRef.current?.click()}
+                className="w-full sm:w-auto min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl border border-[#D4AF37]/45 bg-[#12100E] px-6 text-sm font-semibold text-[#FAF3E3] hover:bg-[#191612] cursor-pointer disabled:opacity-60"
+              >
+                <Camera className="h-4 w-4 text-[#D4AF37]" />
+                <span>{isFa ? 'گرفتن عکس با دوربین' : 'Take Photo'}</span>
+              </button>
+            </div>
           </div>
         )}
       </div>
@@ -634,11 +838,128 @@ export function PhotoEditorView({ localeCode }: PhotoEditorViewProps) {
             </div>
           </div>
 
+          {/* Optional Server + GPU Provider (consent-gated, zero client API keys) */}
+          <div className="space-y-3 pt-3 border-t border-[#D4AF37]/15">
+            <button
+              type="button"
+              onClick={() => {
+                const next = !serverPanelOpen;
+                setServerPanelOpen(next);
+                if (next && !serverHealth) {
+                  void handleCheckServer();
+                }
+              }}
+              className="w-full min-h-[40px] flex items-center justify-between gap-2 rounded-xl border border-[#D4AF37]/25 bg-[#12100E] px-3 text-xs font-medium text-[#FAF3E3] cursor-pointer"
+            >
+              <span className="inline-flex items-center gap-1.5">
+                <Server className="h-3.5 w-3.5 text-[#D4AF37]" />
+                <span>
+                  {isFa
+                    ? 'پردازش ابری اختیاری (سرور + GPU)'
+                    : 'Optional Cloud Processing (Server + GPU)'}
+                </span>
+              </span>
+              <span className="text-[11px] text-[#B8A98E]">
+                {photoEngine.server.isConfigured()
+                  ? serverPanelOpen
+                    ? isFa
+                      ? 'بستن'
+                      : 'Hide'
+                    : isFa
+                      ? 'باز کردن'
+                      : 'Open'
+                  : isFa
+                    ? 'تنظیم نشده'
+                    : 'Not configured'}
+              </span>
+            </button>
+
+            {serverPanelOpen && (
+              <div className="rounded-xl border border-[#D4AF37]/20 bg-[#12100E] p-3 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                  <span className="text-[#B8A98E]">
+                    {checkingServer
+                      ? isFa
+                        ? 'در حال بررسی اتصال سرور...'
+                        : 'Checking server...'
+                      : serverHealth?.message ||
+                        (photoEngine.server.isConfigured()
+                          ? isFa
+                            ? 'آماده بررسی اتصال سرور'
+                            : 'Ready to check server'
+                          : isFa
+                            ? 'آدرس سرور GPU تنظیم نشده است — می‌توانید از ویرایش آفلاین بالا استفاده کنید.'
+                            : 'GPU server URL is not configured — continue using offline editing above.')}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={checkingServer}
+                    onClick={handleCheckServer}
+                    className="rounded-lg border border-[#D4AF37]/30 px-2.5 py-1 text-[11px] text-[#F0DEC0] cursor-pointer disabled:opacity-50"
+                  >
+                    {isFa ? 'بررسی سرور' : 'Check Server'}
+                  </button>
+                </div>
+
+                <label className="flex items-start gap-2 text-[11px] text-[#D6C4A4] cursor-pointer leading-relaxed">
+                  <input
+                    type="checkbox"
+                    checked={serverConsent}
+                    onChange={(e) => setServerConsent(e.target.checked)}
+                    className="mt-0.5 accent-[#D4AF37] shrink-0"
+                  />
+                  <span>
+                    {isFa
+                      ? 'رضایت مشتری را برای ارسال موقت این عکس به سرور گرفته‌ام. عکس اصلی بلافاصله پس از پردازش از سرور حذف می‌شود.'
+                      : 'I have customer consent to send this photo temporarily to the server. The original photo is deleted immediately after processing.'}
+                  </span>
+                </label>
+
+                {serverBusy ? (
+                  <div className="space-y-2">
+                    <div className="text-[11px] text-[#D4AF37] text-center">
+                      {serverProgress}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => serverAbortRef.current?.abort()}
+                      className="w-full min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-red-500/40 bg-red-500/10 text-xs font-semibold text-red-200 cursor-pointer"
+                    >
+                      <Square className="h-3.5 w-3.5" />
+                      <span>{isFa ? 'لغو پردازش سرور' : 'Cancel Server Job'}</span>
+                    </button>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      disabled={!serverConsent || saving || handingOff !== null}
+                      onClick={() => handleRunServerTask('enhance')}
+                      className="min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#D4AF37]/35 bg-[#0D0B09] px-3 text-xs font-semibold text-[#FAF3E3] cursor-pointer disabled:opacity-40"
+                    >
+                      <Sparkles className="h-4 w-4 text-[#D4AF37] shrink-0" />
+                      <span>{isFa ? 'بهبود کیفیت (GPU)' : 'Enhance (GPU)'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!serverConsent || saving || handingOff !== null}
+                      onClick={() => handleRunServerTask('remove-bg')}
+                      className="min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#D4AF37]/35 bg-[#0D0B09] px-3 text-xs font-semibold text-[#FAF3E3] cursor-pointer disabled:opacity-40"
+                    >
+                      <Scissors className="h-4 w-4 text-[#D4AF37] shrink-0" />
+                      <span>{isFa ? 'حذف پس‌زمینه (GPU)' : 'Remove BG (GPU)'}</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
           {/* Save / Android Share Sheet Button */}
           <div className="pt-3 border-t border-[#D4AF37]/15 space-y-2">
             <button
               type="button"
-              disabled={saving}
+              disabled={saving || handingOff !== null}
               onClick={handleSave}
               className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#F0DEC0] px-4 text-sm font-bold text-[#09090B] hover:brightness-105 cursor-pointer disabled:opacity-50"
             >
@@ -657,6 +978,48 @@ export function PhotoEditorView({ localeCode }: PhotoEditorViewProps) {
                       : 'Save / Share Photo'}
               </span>
             </button>
+            {(onSendToBlur || onSendToPoster) && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {onSendToBlur && (
+                  <button
+                    type="button"
+                    disabled={saving || handingOff !== null}
+                    onClick={() => handleHandoff('blur')}
+                    className="min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#D4AF37]/35 bg-[#12100E] px-3 text-xs font-semibold text-[#F0DEC0] hover:border-[#D4AF37] hover:bg-[#191612] cursor-pointer disabled:opacity-50"
+                  >
+                    <EyeOff className="h-4 w-4 text-[#D4AF37] shrink-0" />
+                    <span>
+                      {handingOff === 'blur'
+                        ? isFa
+                          ? 'در حال ارسال...'
+                          : 'Sending...'
+                        : isFa
+                          ? 'ارسال به تار کردن چهره'
+                          : 'Send to Face Blur'}
+                    </span>
+                  </button>
+                )}
+                {onSendToPoster && (
+                  <button
+                    type="button"
+                    disabled={saving || handingOff !== null}
+                    onClick={() => handleHandoff('poster')}
+                    className="min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#D4AF37]/35 bg-[#12100E] px-3 text-xs font-semibold text-[#F0DEC0] hover:border-[#D4AF37] hover:bg-[#191612] cursor-pointer disabled:opacity-50"
+                  >
+                    <LayoutTemplate className="h-4 w-4 text-[#D4AF37] shrink-0" />
+                    <span>
+                      {handingOff === 'poster'
+                        ? isFa
+                          ? 'در حال ارسال...'
+                          : 'Sending...'
+                        : isFa
+                          ? 'ارسال به پوسترساز'
+                          : 'Send to Poster Maker'}
+                    </span>
+                  </button>
+                )}
+              </div>
+            )}
             <p className="text-[11px] text-center text-[#8E816C]">
               {isNative
                 ? isFa
