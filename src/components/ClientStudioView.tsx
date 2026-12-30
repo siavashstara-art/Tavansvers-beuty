@@ -34,6 +34,8 @@ import { BeautyProfile } from '../core/adapters/beauty-profile.ts';
 import { EncryptedArchive } from '../core/adapters/encrypted-archive.ts';
 import { ENGINE_REGISTRY } from '../core/registry/index.ts';
 import type { TranslationDictionary } from '../core/i18n/index.ts';
+import { PhotoEditorView } from './PhotoEditorView.tsx';
+import { PosterMakerView } from './PosterMakerView.tsx';
 
 interface ClientStudioViewProps {
   t: TranslationDictionary;
@@ -50,6 +52,7 @@ interface FileMeta {
 
 export function ClientStudioView({ t: _t, localeCode }: ClientStudioViewProps) {
   const isFa = localeCode === 'fa';
+  const [studioTab, setStudioTab] = useState<'photo' | 'poster' | 'clinic'>('photo');
   const [sourceFile, setSourceFile] = useState<File | null>(null);
   const [meta, setMeta] = useState<FileMeta | null>(null);
   const [beforeBitmap, setBeforeBitmap] = useState<ImageBitmap | null>(null);
@@ -373,7 +376,59 @@ export function ClientStudioView({ t: _t, localeCode }: ClientStudioViewProps) {
   );
 
   return (
-    <div className="space-y-8 pb-10">
+    <div className="space-y-6 pb-10">
+      <div
+        role="tablist"
+        aria-label={isFa ? 'بخش‌های استودیو' : 'Studio sections'}
+        className="max-w-2xl mx-auto grid grid-cols-3 gap-1.5 rounded-2xl border border-[#D4AF37]/25 bg-[#0D0B09] p-1.5"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={studioTab === 'photo'}
+          onClick={() => setStudioTab('photo')}
+          className={`min-h-[42px] rounded-xl text-xs font-semibold px-1.5 transition-colors cursor-pointer ${
+            studioTab === 'photo'
+              ? 'bg-[#D4AF37]/20 text-[#FAF3E3] border border-[#D4AF37]/45'
+              : 'text-[#B8A98E] border border-transparent hover:text-[#FAF3E3]'
+          }`}
+        >
+          {isFa ? 'ویرایشگر عکس' : 'Photo Editor'}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={studioTab === 'poster'}
+          onClick={() => setStudioTab('poster')}
+          className={`min-h-[42px] rounded-xl text-xs font-semibold px-1.5 transition-colors cursor-pointer ${
+            studioTab === 'poster'
+              ? 'bg-[#D4AF37]/20 text-[#FAF3E3] border border-[#D4AF37]/45'
+              : 'text-[#B8A98E] border border-transparent hover:text-[#FAF3E3]'
+          }`}
+        >
+          {isFa ? 'پوسترساز' : 'Poster Maker'}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={studioTab === 'clinic'}
+          onClick={() => setStudioTab('clinic')}
+          className={`min-h-[42px] rounded-xl text-xs font-semibold px-1.5 transition-colors cursor-pointer ${
+            studioTab === 'clinic'
+              ? 'bg-[#D4AF37]/20 text-[#FAF3E3] border border-[#D4AF37]/45'
+              : 'text-[#B8A98E] border border-transparent hover:text-[#FAF3E3]'
+          }`}
+        >
+          {isFa ? 'استودیو کلینیک' : 'Clinic Studio'}
+        </button>
+      </div>
+
+      {studioTab === 'photo' ? (
+        <PhotoEditorView localeCode={localeCode} />
+      ) : studioTab === 'poster' ? (
+        <PosterMakerView localeCode={localeCode} />
+      ) : (
+        <div className="space-y-8">
       <header className="border-b border-[#D4AF37]/20 pb-6 space-y-2">
         <div className="inline-flex items-center gap-2 rounded-full border border-[#D4AF37]/35 bg-[#D4AF37]/10 px-3.5 py-1 text-xs font-semibold text-[#D4AF37]">
           <Sliders className="h-3.5 w-3.5" />
@@ -756,6 +811,8 @@ export function ClientStudioView({ t: _t, localeCode }: ClientStudioViewProps) {
           </div>
         </div>
       </div>
+        </div>
+      )}
     </div>
   );
 }

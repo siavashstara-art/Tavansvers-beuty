@@ -13,8 +13,13 @@ if [ ! -d "${ROOT_DIR}/dist" ]; then
   exit 1
 fi
 
-echo "[1/4] Installing Capacitor Android tooling (CI ephemeral)..."
-npm install --no-save @capacitor/core@^7.0.0 @capacitor/cli@^7.0.0 @capacitor/android@^7.0.0
+echo "[1/4] Installing Capacitor 7 Android tooling & plugins..."
+npm install --no-audit --no-fund \
+  @capacitor/core@^7.0.0 \
+  @capacitor/android@^7.0.0 \
+  @capacitor/filesystem@^7.0.0 \
+  @capacitor/share@^7.0.0
+npm install --no-audit --no-fund -D @capacitor/cli@^7.0.0
 
 if [ ! -f "${ANDROID_DIR}/gradlew" ]; then
   echo "[2/4] Generating Capacitor Android wrapper..."
@@ -44,8 +49,26 @@ p.write_text(updated, encoding="utf-8")
 '
 fi
 
-echo "[4/4] Syncing web dist/ assets into Capacitor Android..."
+echo "[4/4] Syncing web dist/ assets and Capacitor plugins into Android..."
 npx cap sync android
 
+# Verify Filesystem and Share plugins were genuinely registered for APK build
+SETTINGS_FILE="${ANDROID_DIR}/capacitor.settings.gradle"
+PLUGINS_JSON="${ANDROID_DIR}/app/src/main/assets/capacitor.plugins.json"
+for plugin in "capacitor-filesystem" "capacitor-share"; do
+  if [ ! -f "${SETTINGS_FILE}" ] || ! grep -q "${plugin}" "${SETTINGS_FILE}"; then
+    echo "[error] Missing plugin in capacitor.settings.gradle: ${plugin}" >&2
+    exit 1
+  fi
+done
+if [ -f "${PLUGINS_JSON}" ]; then
+  for cls in "FilesystemPlugin" "SharePlugin"; do
+    if ! grep -q "${cls}" "${PLUGINS_JSON}"; then
+      echo "[error] Missing plugin class in capacitor.plugins.json: ${cls}" >&2
+      exit 1
+    fi
+  done
+fi
+
 chmod +x "${ANDROID_DIR}/gradlew"
-echo "[OK] Android project ready for Gradle APK/AAB build."
+echo "[OK] Android project ready with @capacitor/filesystem and @capacitor/share."
