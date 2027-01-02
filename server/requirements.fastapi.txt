@@ -1,7 +1,7 @@
 # FastAPI GPU Job Queue Server dependencies (Photo Engine v1)
 fastapi>=0.115.0
 uvicorn[standard]>=0.32.0
-python-multipart>=0.0.12
+python-multipart>=0.0.37
 Pillow>=10.0.0
 
 # Optional real AI model backends on GPU host (check model licenses before commercial use):
